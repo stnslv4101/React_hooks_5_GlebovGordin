@@ -1,31 +1,47 @@
-import { useId, useRef, useState } from 'react';
+import { startTransition, useActionState, useId } from 'react';
+import { useFormStatus } from 'react-dom';
+import { saveTaskOnServer } from '../api.js';
 
-export function AddTaskForm({ onAdd }) {
-  const [text, setText] = useState('');
-  const inputRef = useRef(null);
-  const inputId = useId();
+function SubmitButton() {
+    const { pending } = useFormStatus();
+    return <button disabled={pending}>{pending ? 'Сохраняем...' : 'Добавить'}</button>;
+}
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    const clean = text.trim();
-    if (!clean) return;
-    onAdd(clean);
-    setText('');
-    inputRef.current.focus(); // Возвращаем фокус в поле ввода через useRef
-  }
+export function AddTaskForm({ onAdd, onOptimisticAdd }) {
+    const inputId = useId();
 
-  return (
-    <form onSubmit={handleSubmit}>
-      <label htmlFor={inputId} className="sr">Новая задача</label>
-      <input
-        id={inputId}
-        ref={inputRef}
-        type="text"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Новая задача"
-      />
-      <button>Добавить</button>
-    </form>
-  );
+    const [state, formAction] = useActionState(
+        async (prevState, formData) => {
+            const text = String(formData.get('text')).trim();
+            if (!text) return { error: 'Введите текст задачи', text: '' };
+
+            const task = { id: Date.now(), text, done: false };
+            
+            // ИСПРАВЛЕНИЕ: Оптимистичное обновление обязано выполняться внутри перехода
+            if (onOptimisticAdd) {
+                startTransition(() => {
+                    onOptimisticAdd(task);
+                });
+            }
+
+            try {
+                await saveTaskOnServer(task);
+            } catch (e) {
+                return { error: e.message, text };
+            }
+            
+            startTransition(() => onAdd(task));
+            return { error: null, text: '' };
+        },
+        { error: null, text: '' }
+    );
+
+    return (
+        <form action={formAction}>
+            <label htmlFor={inputId} className="sr">Новая задача</label>
+            <input id={inputId} name="text" type="text" defaultValue={state.text} placeholder="Новая задача" />
+            <SubmitButton />
+            {state.error && <p className="error" role="alert">{state.error}</p>}
+        </form>
+    );
 }
