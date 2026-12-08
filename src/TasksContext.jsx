@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { tasksReducer } from "./tasksReducer.js";
+import { useAuth } from "./AuthContext.jsx";
 import {
   getTasks,
   createTask as createTaskRequest,
@@ -18,8 +19,9 @@ import {
 const TasksContext = createContext(null);
 
 export function TasksProvider({ children }) {
+  const { user } = useAuth();
   const [tasks, dispatch] = useReducer(tasksReducer, []);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const loadTasks = useCallback(async (signal) => {
@@ -43,10 +45,17 @@ export function TasksProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    if (!user) {
+      dispatch({ type: "set", tasks: [] });
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     const controller = new AbortController();
     loadTasks(controller.signal);
     return () => controller.abort();
-  }, [loadTasks]);
+  }, [user, loadTasks]);
 
   const addTask = useCallback(async (text) => {
     const created = await createTaskRequest({
